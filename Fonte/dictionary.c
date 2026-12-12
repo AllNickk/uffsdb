@@ -99,7 +99,7 @@ int verificaNomeTabela(char *nomeTabela)
     strcpy(directory, connected.db_directory);
     strcat(directory, "fs_object.dat");
 
-    if ((dicionario = fopen(directory, "a+b")) == NULL)
+    if ((dicionario = abreArquivoAppend(directory)) == NULL)
     {
         return ERRO_ABRIR_ARQUIVO;
     }
@@ -223,7 +223,7 @@ int quantidadeTabelas()
     strcpy(directory, connected.db_directory);
     strcat(directory, "fs_object.dat");
 
-    if ((dicionario = fopen(directory, "a+b")) == NULL)
+    if ((dicionario = abreArquivoAppend(directory)) == NULL)
         return ERRO_ABRIR_ARQUIVO;
 
     while (fgetc(dicionario) != EOF)
@@ -291,7 +291,7 @@ tp_table *procuraAtributoFK(struct fs_objects objeto)
     strcpy(directory, connected.db_directory);
     strcat(directory, "fs_schema.dat");
 
-    if ((schema = fopen(directory, "a+b")) == NULL)
+    if ((schema = abreArquivoAppend(directory)) == NULL)
     {
         printf("ERROR: could not read schema.\n");
         return ERRO_ABRIR_ESQUEMA;
@@ -349,7 +349,7 @@ struct fs_objects leObjetoById(int idTabela)
     strcpy(directory, connected.db_directory);
     strcat(directory, "fs_object.dat");
 
-    dicionario = fopen(directory, "a+b"); // Abre o dicionario de dados.
+    dicionario = abreArquivoAppend(directory); // Abre o dicionario de dados.
 
     struct fs_objects objeto;
 
@@ -402,7 +402,7 @@ struct fs_objects leObjeto(char *nomeTabela)
     strcpy(directory, connected.db_directory);
     strcat(directory, "fs_object.dat");
 
-    dicionario = fopen(directory, "a+b"); // Abre o dicionario de dados.
+    dicionario = abreArquivoAppend(directory); // Abre o dicionario de dados.
 
     struct fs_objects objeto;
 
@@ -479,7 +479,7 @@ tp_table *leSchema(struct fs_objects objeto)
     strcpy(directory, connected.db_directory);
     strcat(directory, "fs_schema.dat");
 
-    schema = fopen(directory, "a+b"); // Abre o arquivo de esquemas de tabelas.
+    schema = abreArquivoAppend(directory); // Abre o arquivo de esquemas de tabelas.
 
     if (schema == NULL)
     {
@@ -545,7 +545,7 @@ int procuraObjectArquivo(char *nomeTabela)
     strcpy(directory, connected.db_directory);
     strcat(directory, "fs_object.dat");
 
-    if ((dicionario = fopen(directory, "a+b")) == NULL)
+    if ((dicionario = abreArquivoAppend(directory)) == NULL)
     {
         return ERRO_ABRIR_ARQUIVO;
     }
@@ -553,7 +553,7 @@ int procuraObjectArquivo(char *nomeTabela)
     strcpy(directory, connected.db_directory);
     strcat(directory, "fs_nobject.dat");
 
-    if ((fp = fopen(directory, "a+b")) == NULL)
+    if ((fp = abreArquivoAppend(directory)) == NULL)
     {
         return ERRO_ABRIR_ARQUIVO;
     }
@@ -770,7 +770,7 @@ int finalizaTabela(table *t)
     strcpy(directory, connected.db_directory);
     strcat(directory, "fs_schema.dat");
 
-    if ((esquema = fopen(directory, "a+b")) == NULL)
+    if ((esquema = abreArquivoAppend(directory)) == NULL)
         return ERRO_ABRIR_ARQUIVO;
 
     for (aux = t->esquema; aux != NULL; aux = aux->next)
@@ -797,7 +797,7 @@ int finalizaTabela(table *t)
     strcpy(directory, connected.db_directory);
     strcat(directory, "fs_object.dat");
 
-    if ((dicionario = fopen(directory, "a+b")) == NULL)
+    if ((dicionario = abreArquivoAppend(directory)) == NULL)
         return ERRO_ABRIR_ARQUIVO;
 
     strcpylower(nomeArquivo, t->nome);
@@ -930,7 +930,7 @@ void printTable(char *tbl)
         strcpy(directory, connected.db_directory);
         strcat(directory, "fs_object.dat");
 
-        if ((dicionario = fopen(directory, "a+b")) == NULL)
+        if ((dicionario = abreArquivoAppend(directory)) == NULL)
         {
             printf("ERROR: cannot open file\n");
             return;
@@ -1050,6 +1050,8 @@ void printTable(char *tbl)
                 printf(" %-10s   |", " char");
             else if (tab3[l].tipo == 'D')
                 printf(" %-10s   |", " double");
+            else if (tab3[l].tipo == 'T')
+                printf(" %-10s   |", " date");
 
             printf(" %-10s ", (tab3[l].chave == PK || tab3[l].chave == FK) ? "not null" : "null");
 

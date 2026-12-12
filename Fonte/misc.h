@@ -1,5 +1,6 @@
 #pragma once
 
+#include <stdio.h>
 #include "types.h"
 
 int cabecalho(tp_table *, int );
@@ -40,3 +41,7 @@ void printHistory();
 * limpa o histórico de comandos
 */
 void deleteHistory();
+/*
+* abre um arquivo em "a+b" com a leitura posicionada no inicio (compatibilidade Linux/MSYS2)
+*/
+FILE *abreArquivoAppend(char *caminho);

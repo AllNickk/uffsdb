@@ -1444,7 +1444,7 @@ int procuraSchemaArquivo(struct fs_objects objeto)
     strcpy(directory, connected.db_directory);
     strcat(directory, "fs_schema.dat");
 
-    if ((schema = fopen(directory, "a+b")) == NULL)
+    if ((schema = abreArquivoAppend(directory)) == NULL)
     {
         return ERRO_REMOVER_ARQUIVO_SCHEMA;
     }
@@ -1452,7 +1452,7 @@ int procuraSchemaArquivo(struct fs_objects objeto)
     strcpy(directory, connected.db_directory);
     strcat(directory, "fs_nschema.dat");
 
-    if ((newSchema = fopen(directory, "a+b")) == NULL)
+    if ((newSchema = abreArquivoAppend(directory)) == NULL)
     {
         return ERRO_REMOVER_ARQUIVO_SCHEMA;
     }
@@ -1567,7 +1567,7 @@ int excluirTabela(char *nomeTabela)
     strcpy(directory, connected.db_directory);
     strcat(directory, "fs_object.dat");
 
-    if ((dicionario = fopen(directory, "a+b")) == NULL)
+    if ((dicionario = abreArquivoAppend(directory)) == NULL)
         return ERRO_ABRIR_ARQUIVO;
     k = 0;
     while (fgetc(dicionario) != EOF)
@@ -1722,6 +1722,8 @@ void createTable(rc_insert *t)
             size = sizeof(double);
         else if (t->type[i] == 'C')
             size = sizeof(char);
+        else if (t->type[i] == 'T') // DATE: guardado como int no formato AAAAMMDD
+            size = sizeof(int);
 
         tupleSize += size; // valor do size
         if (tupleSize > BLOCK_SIZE)

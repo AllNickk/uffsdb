@@ -344,3 +344,21 @@ void clear()
 {
     system("clear");
 }
+
+/* ----------------------------------------------------------------------------------------------
+    Objetivo:   Abre um arquivo no modo "a+b" (leitura + escrita no final) e posiciona a
+                leitura no INÍCIO do arquivo.
+                O padrão C não define onde a leitura começa no modo "a+": no Linux (glibc)
+                começa no início, mas no Windows/MSYS2 (newlib) começa no fim, e aí o
+                primeiro fgetc() já retorna EOF. O rewind() deixa o comportamento igual
+                nas duas plataformas (as escritas continuam sempre indo para o final).
+    Parametros: Caminho do arquivo.
+    Retorno:    FILE* aberto ou NULL em caso de erro.
+   ---------------------------------------------------------------------------------------------*/
+FILE *abreArquivoAppend(char *caminho)
+{
+    FILE *arquivo = fopen(caminho, "a+b");
+    if (arquivo != NULL)
+        rewind(arquivo);
+    return arquivo;
+}

@@ -46,7 +46,7 @@ void createDB(char *db_name) {
 		    create[LEN_DB_NAME_IO] = "mkdir data/",
         *aux_name_tolower,valid;
 
-  if((DB = fopen("data/DB.dat","a+b")) == NULL) {
+  if((DB = abreArquivoAppend("data/DB.dat")) == NULL) {
     printf("ERROR: cannot open file\n");
 	  return;
   }
