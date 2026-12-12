@@ -1035,6 +1035,12 @@ void printConsulta(Lista *proj, Lista *result)
                 double *n = (double *)(ij->token);
                 printf(" %-10f ", *n);
             }
+            else if (ij->id == 'T')
+            { // DATE: converte o int AAAAMMDD de volta pro texto AAAA-MM-DD
+                char texto[TAMANHO_TEXTO_DATA];
+                dataParaTexto(*(int *)(ij->token), texto);
+                printf(" %-10s ", texto);
+            }
             if (j->prox)
                 printf("|");
         }
@@ -1081,6 +1087,12 @@ void adcResultado(Lista *resultado, tupla *tuple, int *indiceProj, int qtdColuna
         {
             double *n = uffslloc(sizeof(double));
             *n = *(double *)(c->valorCampo);
+            nw->token = (void *)n;
+        }
+        else if (c->tipoCampo == 'T')
+        { // DATE: os 4 bytes lidos do disco são o int AAAAMMDD, copiado igual ao int
+            int *n = uffslloc(sizeof(int));
+            *n = *(int *)(c->valorCampo);
             nw->token = (void *)n;
         }
         listNw[i] = nw;

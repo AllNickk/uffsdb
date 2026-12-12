@@ -9,6 +9,7 @@
 #include "types.h"
 #include "buffer.h"
 #include "dictionary.h"
+#include "data.h"
 
 int cabecalho(tp_table *s, int num_reg)
 {
@@ -97,6 +98,22 @@ int drawline(tp_pagina *pagina, tp_table *s, struct fs_objects objeto, int p, in
             }
             printf("%.3lf", cd.dnum);
             cria_campo((TAMANHO_NOME_CAMPO - (bit_pos)), 0, (char *)' ', 24);
+            break;
+
+        case 'T': // DATE: le os 4 bytes do int AAAAMMDD e mostra como AAAA-MM-DD
+            while (pos_aux < *(pos_ini) + s[count].tam)
+            {
+                ci.cnum[bit_pos++] = pagina->data[pos_aux++];
+            }
+            if (ci.num == 0) // data NULL é gravada como 0 (nao existe data 0 valida)
+                printf("%-10s", "NULL");
+            else
+            {
+                char textoData[TAMANHO_TEXTO_DATA];
+                dataParaTexto(ci.num, textoData);
+                printf("%s", textoData);
+            }
+            cria_campo((TAMANHO_NOME_CAMPO - (bit_pos)), 0, (char *)' ', 20);
             break;
 
         case 'C':
