@@ -179,6 +179,25 @@ int verifyFK(char *tableName, char *column)
     return r;
 }
 
+/* ----------------------------------------------------------------------------------------------
+    Objetivo:   Busca o tipo de uma coluna de outra tabela (usado pra conferir o tipo da FK).
+    Parametros: Nome da tabela e nome da coluna.
+    Retorno:    O tipo da coluna ('I', 'S', 'T', ...) ou 0 se nao encontrar.
+   ---------------------------------------------------------------------------------------------*/
+static char tipoDaColuna(char *tableName, char *column)
+{
+    if (verificaNomeTabela(tableName) != 1)
+        return 0;
+    struct fs_objects objeto = leObjeto(tableName);
+    tp_table *esquema = leSchema(objeto);
+    if (esquema == ERRO_ABRIR_ESQUEMA)
+        return 0;
+    for (tp_table *k = esquema; k; k = k->next)
+        if (objcmp(k->nome, column) == 0)
+            return k->tipo;
+    return 0;
+}
+
 // Busca o valor na inserção *s_insert designado à *columnName.
 // Se não existe, retorna 0, 0.0 ou \0 (ou NULL, no caso de DATE)
 char *getInsertedValue(rc_insert *s_insert, char *columnName, table *tabela)
@@ -308,6 +327,14 @@ int verificaChaveFK(char *nomeTabela, column *c, char *nomeCampo, char *valorCam
                                 return SUCCESS;
                             }
                         }
+                        else if (c->tipoCampo == 'T')
+                        { // DATE: no disco e o int AAAAMMDD, o valor inserido e o texto AAAA-MM-DD
+                            int data;
+                            if (c->valorCampo != COLUNA_NULL && textoParaData(valorCampo, &data) && *(int *)c->valorCampo == data)
+                            {
+                                return SUCCESS;
+                            }
+                        }
                         else
                         {
                             return ERRO_CHAVE_ESTRANGEIRA;
@@ -387,6 +414,14 @@ int verificaChavePK(char *nomeTabela, column *c, char *nomeCampo, char *valorCam
                     else if (c->tipoCampo == 'C')
                     {
                         if (c->valorCampo == valorCampo)
+                        {
+                            return ERRO_CHAVE_PRIMARIA;
+                        }
+                    }
+                    else if (c->tipoCampo == 'T')
+                    { // DATE: compara o int AAAAMMDD do disco com o texto AAAA-MM-DD convertido
+                        int data;
+                        if (c->valorCampo != COLUNA_NULL && textoParaData(valorCampo, &data) && *(int *)c->valorCampo == data)
                         {
                             return ERRO_CHAVE_PRIMARIA;
                         }
@@ -1314,6 +1349,16 @@ int validaTypesUpdate(inf_query *query, tp_table *esquema, struct fs_objects obj
             }
         }
 
+        if (expectedType == 'T')
+        { // DATE: o valor chega sem aspas (removeAspas no parser), ex: 2024-03-05
+            int data;
+            if (!textoParaData(newValue, &data))
+            {
+                printf("ERROR: invalid date \"%s\" for column \"%s\" (expected format: 'YYYY-MM-DD').\n", newValue, columnName);
+                return 0;
+            }
+        }
+
         if (expectedType == 'C' && strlen(newValue) > 1)
         {
             printf("ERROR: column \"%s\" expects single char value.\n", columnName);
@@ -1397,12 +1442,22 @@ void op_update(Lista *toUpdateTuples, inf_query *query)
                         void *end_data = pagina->data + t->offset + 1 + offsetVal + t->ncols;
                         memcpy(end_data, &v, tamanho);
                     }
+                    else if (col.tipoCampo == 'T')
+                    { // DATE: o texto AAAA-MM-DD (ja validado em validaTypesUpdate) vira o int AAAAMMDD
+                        int v = 0;
+                        textoParaData(newValue, &v);
+                        void *end_data = pagina->data + t->offset + 1 + offsetVal + t->ncols;
+                        memcpy(end_data, &v, tamanho);
+                    }
                     else
                     {
 
                         void *end_data = pagina->data + t->offset + 1 + offsetVal + t->ncols;
                         memcpy(end_data, newValue, tamanho);
                     }
+                    // a coluna recebeu um valor, entao deixa de ser NULL
+                    // (byte de nulo da coluna i fica logo depois do byte de deleted da tupla)
+                    pagina->data[t->offset + 1 + i] = 0;
                 }
                 valNode = valNode->prox;
             }
@@ -1845,6 +1900,15 @@ void createTable(rc_insert *t)
             if (verifyFK(fkTable, fkColumn) == 0)
             {
                 printf("ERROR: attribute FK cannot be referenced\n");
+                freeTable(tab);
+                return;
+            }
+            // FK com date: os dois lados precisam ser date, senao nenhum valor nunca ia bater
+            char tipoApt = tipoDaColuna(fkTable, fkColumn);
+            if ((t->type[i] == 'T' || tipoApt == 'T') && t->type[i] != tipoApt)
+            {
+                printf("ERROR: foreign key column \"%s\" and referenced column \"%s.%s\" must both be of type date.\n",
+                       t->columnName[i], fkTable, fkColumn);
                 freeTable(tab);
                 return;
             }
