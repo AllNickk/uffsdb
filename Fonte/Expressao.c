@@ -10,6 +10,7 @@
 #include "types.h"
 #include "Utility.h"
 #include "sqlcommands.h"
+#include "data.h"
 
 int operador(int id){
   return (id == SINAL) || (id == ARITIMETICO);
@@ -42,27 +43,66 @@ char buscaTipoObjecto(inf_where *iw,tupla *tuple){
   char tipo = iw->id;
   if(iw->id == OBJETO){
     char c = buscaColuna(tuple,(char *)iw->token)->tipoCampo;
-    tipo = (c == 'S' || c == 'C') ? STRING : VALUE_NUMBER;
+    if (c == 'S' || c == 'C') tipo = STRING;
+    else if (c == 'T') tipo = DATA;
+    else tipo = VALUE_NUMBER;
   }
   return tipo;
 }
 
+/* ----------------------------------------------------------------------------------------------
+    Objetivo:   Diz se dois valores podem aparecer na mesma comparacao do where.
+                Data pode ser comparada com data ou com string (o literal 'AAAA-MM-DD',
+                que so e convertido e validado na hora da comparacao, em relacoes).
+    Retorno:    1 se sao compativeis, 0 se nao.
+   ---------------------------------------------------------------------------------------------*/
+static int tiposCompativeisWhere(char tipo1, char tipo2){
+    if (tipo1 == tipo2) return 1;
+    if ((tipo1 == DATA && tipo2 == STRING) || (tipo1 == STRING && tipo2 == DATA)) return 1;
+    return 0;
+}
+
+static int ehValorWhere(char tipo){
+    return tipo == STRING || tipo == VALUE_NUMBER || tipo == DATA;
+}
+
+static int ehOperadorArit(char tipo){
+    return tipo == ARITIMETICO || tipo == SINAL;
+}
+
+/* ----------------------------------------------------------------------------------------------
+    Objetivo:   Confere se os tipos usados em cada trecho do where (entre AND/OR) combinam.
+    Retorno:    EXP_OK, EXP_TIPOS_DIFERENTES ou EXP_ERRO_DATA (data comparada com numero
+                ou usada em conta aritmetica, ex: nascimento + 1).
+   ---------------------------------------------------------------------------------------------*/
 char validaExp(Lista *l,tupla *tuple){
     for(Nodo *i = l->prim; i; i = i->prox){
         inf_where *iw = (inf_where *)(i->inf);
         char tipo1 = buscaTipoObjecto(iw, tuple);
-        if(tipo1 != STRING && tipo1 != VALUE_NUMBER) continue;
+        if(!ehValorWhere(tipo1) && !ehOperadorArit(tipo1)) continue;
         for(Nodo *j = i->prox; j; j = j->prox){
             char tipo2 = buscaTipoObjecto((inf_where *)(j->inf),tuple);
             if(tipo2 == LOGICO) break;
-            if((tipo2 == STRING && tipo1 == VALUE_NUMBER) || (tipo2 == VALUE_NUMBER && tipo1 == STRING) ) return 0;
+            if(ehOperadorArit(tipo1) || ehOperadorArit(tipo2)){
+                // conta (+ - * / %) no mesmo trecho que uma data nao faz sentido
+                if(tipo1 == DATA || tipo2 == DATA) return EXP_ERRO_DATA;
+                continue;
+            }
+            if(!ehValorWhere(tipo2) || tiposCompativeisWhere(tipo1, tipo2)) continue;
+            if(tipo1 == DATA || tipo2 == DATA) return EXP_ERRO_DATA;
+            return EXP_TIPOS_DIFERENTES;
         }
     }
-    return 1;
+    return EXP_OK;
 }
 
 Lista *resArit(Lista *l,tupla *tuple){
-    if(!validaExp(l, tuple)){
+    char valida = validaExp(l, tuple);
+    if(valida == EXP_ERRO_DATA){
+        printf("ERROR: a date column can only be compared with a date written as 'YYYY-MM-DD' (no arithmetic with dates).\n");
+        return NULL;
+    }
+    if(valida != EXP_OK){
         printf("Operação entre tipos diferentes inválida.\n");
         return NULL;
     }
@@ -173,6 +213,7 @@ void substitui(Lista *l,tupla *tuple){
       if(iw->token == COLUNA_NULL) iw->id = NULLA;
       else if(c->tipoCampo == 'S' || c->tipoCampo == 'C') iw->id = STRING;
       else if(c->tipoCampo == 'I' || c->tipoCampo == 'D') iw->id = VALUE_NUMBER;
+      else if(c->tipoCampo == 'T') iw->id = DATA;
     }
     else if(iw->id == VALUE_NUMBER){//todo inteiro vai pra double.
       double *num = uffslloc(sizeof(double));
@@ -199,6 +240,11 @@ void *converter(char tipo,char* valor){
         strcat(str,"'");
         return (void *)str;
     }
+    if(tipo == 'T'){ // DATE: os 4 bytes sao o int AAAAMMDD (nao pode ler como double de 8 bytes)
+        int *data = uffslloc(sizeof(int));
+        *data = *(int *)valor;
+        return (void *)data;
+    }
 
     double *num = uffslloc(sizeof(double));
     if(tipo == 'I') *num = (*((int *)valor))*1.0;
@@ -208,6 +254,38 @@ void *converter(char tipo,char* valor){
 }
 
 //daqui pra baixo relações
+
+/* ----------------------------------------------------------------------------------------------
+    Objetivo:   Pega um lado de uma comparacao com data e devolve o int AAAAMMDD.
+                Se o lado ja e DATA (valor da coluna) so copia; se e STRING (o literal
+                '2024-03-05' ou o texto de outra coluna) converte com textoParaData.
+    Retorno:    1 se deu certo, 0 se o texto nao e uma data valida.
+   ---------------------------------------------------------------------------------------------*/
+static int operandoParaData(inf_where *iw, int *data){
+    if(iw->id == DATA){
+        *data = *(int *)(iw->token);
+        return 1;
+    }
+    return textoParaData((char *)(iw->token), data);
+}
+
+/* ----------------------------------------------------------------------------------------------
+    Objetivo:   Aplica um operador relacional sobre o resultado de uma comparacao.
+    Parametros: oper = ">", ">=", "<", "<=", "=" ou "!="; cmp < 0, == 0 ou > 0
+                (primeiro lado menor, igual ou maior que o segundo).
+    Retorno:    1 se a relacao e verdadeira, 0 se nao.
+   ---------------------------------------------------------------------------------------------*/
+static char aplicaRelacional(char *oper, int cmp){
+    if(!strcmp(oper,">"))  return cmp > 0;
+    if(!strcmp(oper,">=")) return cmp >= 0;
+    if(!strcmp(oper,"<"))  return cmp < 0;
+    if(!strcmp(oper,"<=")) return cmp <= 0;
+    if(!strcmp(oper,"="))  return cmp == 0;
+    if(!strcmp(oper,"!=")) return cmp != 0;
+    return 0;
+}
+
+/* Retorna NULL se o where tiver uma data invalida (ex: '2023-02-30'). */
 Lista *relacoes(Lista *l){
     Pilha *p = novaPilha();
     Lista *r = novaLista(NULL);
@@ -225,12 +303,26 @@ Lista *relacoes(Lista *l){
                 rmvNodoPtr(r,r->ult);
             }
         }
-        else if((iw->id == VALUE_NUMBER || iw->id == STRING || iw->id == NULLA) && p->tam == 2){
+        else if((iw->id == VALUE_NUMBER || iw->id == STRING || iw->id == NULLA || iw->id == DATA) && p->tam == 2){
             inf_where *oper = pop(p);
             inf_where *op = pop(p);
             char val = 0;
             char *oper2 = (char *)(oper->token);
             if (op->id == NULLA || iw->id == NULLA)  val = 0;
+            else if(op->id == DATA || iw->id == DATA){
+                // comparacao com data: os dois lados viram o int AAAAMMDD,
+                // e nesse formato a ordem dos numeros e a mesma ordem das datas
+                int data1, data2;
+                inf_where *invalido = NULL;
+                if(!operandoParaData(op, &data1)) invalido = op;
+                else if(!operandoParaData(iw, &data2)) invalido = iw;
+                if(invalido){
+                    printf("ERROR: invalid date %s in WHERE (expected format: 'YYYY-MM-DD').\n",
+                           (char *)(invalido->token));
+                    return NULL;
+                }
+                val = aplicaRelacional(oper2, (data1 > data2) - (data1 < data2));
+            }
             else if(!strcmp(oper2,">")){
                 if(op->id == STRING)
                 val = strcmp((char *)(op->token), (char *)(iw->token)) > 0;

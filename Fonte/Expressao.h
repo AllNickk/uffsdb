@@ -13,6 +13,12 @@
 #define VALUE_NUMBER 9
 #define BOOLEANO 10
 #define NULLA 11
+#define DATA 12 // valor de uma coluna date; o token aponta pra um int no formato AAAAMMDD
+
+// Retornos da validaExp
+#define EXP_TIPOS_DIFERENTES 0
+#define EXP_OK 1
+#define EXP_ERRO_DATA 2
 
 // Prototipos atualizados para refletir Expressao.c
 char precedArit(int id);

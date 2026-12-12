@@ -945,6 +945,12 @@ inf_where *novoResWhere(void *tk, int id)
         *tok = *((double *)tk);
         novo->token = (void *)tok;
     }
+    else if (novo->id == DATA)
+    { // valor de coluna date: copia o int AAAAMMDD
+        int *tok = uffslloc(sizeof(int));
+        *tok = *((int *)tk);
+        novo->token = (void *)tok;
+    }
     else
     { // BOOLEANO
         char *tok = uffslloc(sizeof(char));
@@ -1473,11 +1479,14 @@ Lista *handleTableOperation(inf_query *query, char tipo)
             if (query->tok)
             {
                 Lista *l = resArit(query->tok, currentTuple);
-                if (l)
-                {
-                    Lista *l2 = relacoes(l);
-                    satisfies = logPosfixa(l2);
-                }
+                // erro no where (tipos que nao combinam ou data invalida): o erro ja foi
+                // impresso, entao para a consulta aqui em vez de repetir a mensagem em toda tupla
+                if (!l)
+                    return NULL;
+                Lista *l2 = relacoes(l);
+                if (!l2)
+                    return NULL;
+                satisfies = logPosfixa(l2);
             }
             else
                 satisfies = 1;
