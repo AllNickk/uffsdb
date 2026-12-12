@@ -15,6 +15,7 @@
 #include "dictionary.h"
 #include "Expressao.h"
 #include "bufferManager.h"
+#include "data.h"
 
 
 /*
@@ -66,7 +67,32 @@ int allColumnsExists(rc_insert *s_insert, table *tabela)
 ////
 int typesCompatible(char table_type, char insert_type)
 {
-    return (table_type == 'D' && insert_type == 'I') || (table_type == 'D' && insert_type == 'D') || (table_type == 'I' && insert_type == 'I') || (table_type == 'S' && insert_type == 'S') || (table_type == 'S' && insert_type == 'C') || (table_type == 'C' && insert_type == 'C') || (table_type == 'C' && insert_type == 'S');
+    return (table_type == 'D' && insert_type == 'I') || (table_type == 'D' && insert_type == 'D') || (table_type == 'I' && insert_type == 'I') || (table_type == 'S' && insert_type == 'S') || (table_type == 'S' && insert_type == 'C') || (table_type == 'C' && insert_type == 'C') || (table_type == 'C' && insert_type == 'S')
+           // DATE: o valor chega do parser como string ('S'); quando a coluna foi omitida o tipo vem do próprio esquema ('T')
+           || (table_type == 'T' && insert_type == 'S') || (table_type == 'T' && insert_type == 'T');
+}
+////
+/* ----------------------------------------------------------------------------------------------
+    Objetivo:   Valida o texto de uma data que vai ser inserida e troca ele pelo formato padrão
+                "AAAA-MM-DD" (ex.: '2024-3-5' vira "2024-03-05").
+                Padronizar aqui é importante porque a verificação de chave primária (árvore B+)
+                compara o TEXTO do valor: sem isso, '2024-3-5' e '2024-03-05' seriam chaves diferentes.
+    Parametros: Ponteiro para o valor (é substituído pelo texto padronizado) e nome da coluna.
+    Retorno:    INT (1 - data válida, 0 - data inválida, com mensagem de erro)
+   ---------------------------------------------------------------------------------------------*/
+int normalizaValorData(char **valor, char *nomeColuna)
+{
+    int data;
+
+    if (!textoParaData(*valor, &data))
+    {
+        printf("ERROR: invalid date \"%s\" for column \"%s\" (expected format: 'YYYY-MM-DD').\n", *valor, nomeColuna);
+        return 0;
+    }
+
+    *valor = (char *)uffslloc(TAMANHO_TEXTO_DATA);
+    dataParaTexto(data, *valor);
+    return 1;
 }
 ////
 // Busca o tipo do valor na inserção *s_insert do valor que irá para *columnName
@@ -154,7 +180,7 @@ int verifyFK(char *tableName, char *column)
 }
 
 // Busca o valor na inserção *s_insert designado à *columnName.
-// Se não existe, retorna 0, 0.0 ou \0
+// Se não existe, retorna 0, 0.0 ou \0 (ou NULL, no caso de DATE)
 char *getInsertedValue(rc_insert *s_insert, char *columnName, table *tabela)
 {
     int i;
@@ -173,6 +199,11 @@ char *getInsertedValue(rc_insert *s_insert, char *columnName, table *tabela)
     else if (tipo == 'D')
     {
         sprintf(noValue, "0.0");
+    }
+    else if (tipo == 'T')
+    {
+        // não existe uma data "zero" que faça sentido, então a coluna date omitida fica NULL (como no SQL padrão)
+        return COLUNA_NULL;
     }
     else
     {
@@ -666,6 +697,21 @@ int finalizaInsert(char *nome, column *c, int tamTupla)
             memcpy(bufferTuple + offsetBuffer, &valorChar, sizeof(char));
             offsetBuffer += sizeof(valorChar);
         }
+        else if (auxT[t].tipo == 'T')
+        { // Grava um dado do tipo data: o texto "AAAA-MM-DD" vira o int AAAAMMDD (4 bytes).
+            int valorData = 0;               // se a coluna for NULL, grava 0 (o byte de nulo já foi marcado acima)
+            int ehNulo = bufferTuple[offsetNull - 1];
+
+            if (!ehNulo && !textoParaData(auxC->valorCampo, &valorData))
+            {
+                printf("ERROR: column \"%s\" expect date (format: 'YYYY-MM-DD').\n", auxC->nomeCampo);
+                erro = ERRO_NO_TIPO_DATA;
+                goto fim;
+            }
+            memcpy(bufferTuple + offsetBuffer, &valorData, sizeof(valorData));
+            offsetBuffer += sizeof(valorData);
+            DEBUG_PRINT("INSERT - Date value written in file: %d", valorData);
+        }
     }
     erro = SUCCESS;
     pagina->nrec++;
@@ -728,7 +774,12 @@ void insert(rc_insert *s_insert)
                 if (typesCompatible(esquema->tipo, getInsertedType(s_insert, esquema->nome, tabela)))
                 {
                     char *valor = getInsertedValue(s_insert, esquema->nome, tabela);
-                    if (esquema->tipo == 'I' && valor != NULL && valor != COLUNA_NULL && integerValueOutOfRange(valor))
+                    if (esquema->tipo == 'T' && valor != NULL && valor != COLUNA_NULL && !normalizaValorData(&valor, esquema->nome))
+                    {
+                        // data inválida (a mensagem de erro já foi mostrada pela normalizaValorData)
+                        flag = 1;
+                    }
+                    else if (esquema->tipo == 'I' && valor != NULL && valor != COLUNA_NULL && integerValueOutOfRange(valor))
                     {
                         printf("ERROR: integer value out of range for column \"%s\" (expected: %d to %d).\n", esquema->nome, INT32_MIN, INT32_MAX);
                         flag = 1;
@@ -773,9 +824,20 @@ void insert(rc_insert *s_insert)
                     s_insert->type[i] = 'D';
                 }
 
+                // a data é digitada entre aspas, então chega como string: se a coluna é DATE, passa a ser 'T'
+                if (s_insert->type[i] == 'S' && tabela->esquema[i].tipo == 'T')
+                {
+                    s_insert->type[i] = 'T';
+                }
+
                 if (s_insert->type[i] == tabela->esquema[i].tipo)
                 {
-                    if (tabela->esquema[i].tipo == 'I' && s_insert->values[i] != NULL && s_insert->values[i] != COLUNA_NULL && integerValueOutOfRange(s_insert->values[i]))
+                    if (tabela->esquema[i].tipo == 'T' && s_insert->values[i] != NULL && s_insert->values[i] != COLUNA_NULL && !normalizaValorData(&s_insert->values[i], tabela->esquema[i].nome))
+                    {
+                        // data inválida (a mensagem de erro já foi mostrada pela normalizaValorData)
+                        flag = 1;
+                    }
+                    else if (tabela->esquema[i].tipo == 'I' && s_insert->values[i] != NULL && s_insert->values[i] != COLUNA_NULL && integerValueOutOfRange(s_insert->values[i]))
                     {
                         printf("ERROR: integer value out of range for column \"%s\" (expected: %d to %d).\n", tabela->esquema[i].nome, INT32_MIN, INT32_MAX);
                         flag = 1;
